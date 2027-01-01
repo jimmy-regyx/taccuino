@@ -29,6 +29,7 @@
   button { width: 100%; margin-top: 12px; min-height: 52px; font: inherit; font-weight: 700; border: 0; border-radius: 12px; background: #ffc24b; color: #1a1436; }
   button:disabled { opacity: .6; }
   input:focus-visible, button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #droide { margin-bottom: 22px; } #droide button { background: #2a2f6b; color: #fff; margin: 0; } #droide .casa { margin-bottom: 12px; }
   #stato { min-height: 3em; margin-top: 14px; color: #f4efe4; }
   #stato.no { color: #ffb3a7; }
   progress { width: 100%; height: 8px; accent-color: #ffc24b; }
@@ -41,6 +42,7 @@
   <h1><svg viewBox="0 0 1256 240" role="img" aria-label="OFFTHAI"><g transform="translate(0 222)"><path d="M107.1 3Q74.7 3 52.2 -6.9Q29.7 -16.8 17.9 -38.7Q6 -60.6 6 -96.3Q6 -132.6 17.9 -154.5Q29.7 -176.4 52.2 -186.3Q74.7 -196.2 107.1 -196.2Q139.5 -196.2 162 -186.3Q184.5 -176.4 196.3 -154.5Q208.2 -132.6 208.2 -96.3Q208.2 -60.6 196.3 -38.7Q184.5 -16.8 162 -6.9Q139.5 3 107.1 3ZM107.1 -51.6Q125.7 -51.6 133.9 -62.1Q142.2 -72.6 142.2 -96.3Q142.2 -121.2 133.9 -131.2Q125.7 -141.3 107.1 -141.3Q88.2 -141.3 80 -131.2Q71.7 -121.2 71.7 -96.3Q71.7 -72.6 80 -62.1Q88.2 -51.6 107.1 -51.6ZM229.8 0V-193.2H379.5V-146.1H294.3V-120.6H368.1V-72.3H294.3V0ZM393.9 0V-193.2H543.6V-146.1H458.4V-120.6H532.2V-72.3H458.4V0Z" fill="#ffffff"/><path d="M601.2 0V-146.1H549.6V-193.2H717.6V-146.1H665.7V0ZM732.6 0V-193.2H797.1V-125.7H854.4V-193.2H918.9V0H854.4V-67.5H797.1V0ZM938.1 0 1012.2 -193.2H1079.7L1154.1 0H1086.9L1071.9 -38.4H1020L1005.3 0ZM1027.8 -83.4H1064.1L1045.8 -130.2ZM1175.1 0V-193.2H1239.6V0Z" fill="#ffc24b"/></g></svg></h1>
   <p id="intro">Scrivi le cinque parole una volta sola, con internet. Poi si apre anche in aereo.</p>
   <p class="casa" id="casa" hidden>Prima mettilo sulla Home: tocca <b>Condividi</b>, poi <b>Aggiungi alla schermata Home</b>. Aprilo da lì e scrivi le parole.</p>
+  <div id="droide" hidden><p class="casa">Per avere l'icona sulla Home: <span id="come">menu <b>⋮</b> di Chrome, poi <b>Aggiungi a schermata Home</b> e <b>Installa</b></span>. Si può fare anche dopo.</p><button type="button" id="installa" hidden>📲 Installa OFFTHAI</button></div>
   <form id="f">
     <label for="parole">Le cinque parole</label>
     <input id="parole" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
@@ -54,6 +56,12 @@ const $ = id => document.getElementById(id);
 const dici = (t, no) => { $('stato').textContent = t; $('stato').className = no ? 'no' : ''; };
 const suIphone = /iPhone|iPad|iPod/.test(navigator.userAgent), daHome = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if (suIphone && !daHome) $('casa').hidden = false;
+const suAndroid = /Android/i.test(navigator.userAgent);
+if (suAndroid && !daHome) {
+  $('droide').hidden = false; let invito;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); invito = e; $('installa').hidden = false; $('come').textContent = 'tocca il tasto qui sotto'; });
+  $('installa').onclick = async () => { invito.prompt(); if ((await invito.userChoice).outcome === 'accepted') $('droide').hidden = true; };
+}
 if (new URLSearchParams(location.search).has('nuova')) $('intro').textContent = 'C\'è una copia più nuova. Scrivi le cinque parole per scaricarla: quella che hai resta finché la nuova non è pronta.';
 const pronto = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready) : Promise.reject(new Error('sw'));
 pronto.catch(() => {});
@@ -72,7 +80,9 @@ async function apri(parole, b) {
   if (new TextDecoder().decode(b.subarray(0, 4)) !== 'TAC1') throw new Error('rete');
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(parole), 'PBKDF2', false, ['deriveKey']);
   const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b.subarray(4, 20), iterations: 600000 }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  try { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(20, 32) }, k, b.subarray(32))); } catch { throw new Error('parole'); }
+  let d; try { d = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(20, 32) }, k, b.subarray(32))); } catch { throw new Error('parole'); }
+  if (new TextDecoder().decode(d.subarray(0, 4)) !== 'GZ01') return d;
+  return new Uint8Array(await new Response(new Blob([d.subarray(4)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 async function scrivi(d) {
   const nh = new DataView(d.buffer).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(d.subarray(4, 4 + nh)));
@@ -95,7 +105,7 @@ $('f').addEventListener('submit', async e => {
   if (parole.split(' ').length !== 5) return dici('Le parole sono cinque, separate da uno spazio.', true);
   $('apri').disabled = true; $('parole').blur(); $('barra').hidden = false; $('barra').value = 0;
   try {
-    if (!pacco) { dici('Scarico OFFTHAI, circa 17 MB. Tieni aperta questa pagina.'); pacco = await scarica(); }
+    if (!pacco) { dici('Scarico OFFTHAI, circa 23 MB. Tieni aperta questa pagina.'); pacco = await scarica(); }
     dici('Apro con le tue parole…'); const d = await apri(parole, pacco);
     dici('Lo salvo sul telefono…'); await scrivi(d);
     navigator.storage?.persist?.().catch(() => {});
@@ -104,7 +114,7 @@ $('f').addEventListener('submit', async e => {
     dici('Pronto ✅'); location.replace('./');
   } catch (x) {
     $('barra').hidden = true; $('apri').disabled = false;
-    dici({ parole: 'Le parole non sono quelle giuste. Controlla e riprova.', spazio: 'Non si è salvato tutto: libera un po\' di spazio sul telefono e riprova.', sw: 'Qui non si può salvare: apri la pagina con Safari, non in navigazione privata.' }[x?.message] || (x?.name === 'QuotaExceededError' ? 'Manca spazio sul telefono: liberane un po\' e riprova.' : 'Non riesco a scaricarlo: controlla internet e riprova.'), true);
+    dici({ parole: 'Le parole non sono quelle giuste. Controlla e riprova.', spazio: 'Non si è salvato tutto: libera un po\' di spazio sul telefono e riprova.', sw: `Qui non si può salvare: apri la pagina con ${suAndroid ? 'Chrome' : 'Safari'}, non in navigazione privata.` }[x?.message] || (x?.name === 'QuotaExceededError' ? 'Manca spazio sul telefono: liberane un po\' e riprova.' : 'Non riesco a scaricarlo: controlla internet e riprova.'), true);
   }
 });
 </script>

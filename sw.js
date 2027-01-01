@@ -1,5 +1,5 @@
 // Tiene OFFTHAI sul telefono: dopo la prima apertura non serve più internet.
-const GUSCIO = 'guscio-3', BASE = new URL('./', location.href).pathname;
+const GUSCIO = 'guscio-5', BASE = new URL('./', location.href).pathname;
 const FISSI = ['index.html', 'manifest.webmanifest', 'offthai-180.png', 'offthai-512.png'];
 let attuale;
 // La copia buona è la più recente fra quelle scritte fino in fondo (app-index si scrive per ultimo)
