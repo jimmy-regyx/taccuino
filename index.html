@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Taccuino</title>
+<meta name="theme-color" content="#0a0d2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Taccuino">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icona-180.png">
+<link rel="icon" type="image/png" href="icona-180.png">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; align-items: center; background: #0a0d2e; color: #f4efe4; font: 17px/1.5 -apple-system, system-ui, sans-serif; padding: calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom)); }
+  main { width: 100%; max-width: 420px; margin: 0 auto; }
+  img { display: block; width: 76px; height: 76px; border-radius: 18px; }
+  h1 { font-size: 30px; line-height: 1.15; margin: 18px 0 8px; text-wrap: balance; }
+  p { margin: 0 0 16px; color: #c9c6d8; }
+  .casa { border-left: 3px solid #ffc24b; padding: 2px 0 2px 14px; margin: 0 0 20px; }
+  .casa b { color: #fff; }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  input { width: 100%; font: inherit; font-size: 18px; padding: 14px; border-radius: 12px; border: 1px solid #5a5f95; background: #151a4a; color: #fff; }
+  button { width: 100%; margin-top: 12px; min-height: 52px; font: inherit; font-weight: 700; border: 0; border-radius: 12px; background: #ffc24b; color: #1a1436; }
+  button:disabled { opacity: .6; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #stato { min-height: 3em; margin-top: 14px; color: #f4efe4; }
+  #stato.no { color: #ffb3a7; }
+  progress { width: 100%; height: 8px; accent-color: #ffc24b; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img src="icona-180.png" alt="">
+  <h1>Taccuino</h1>
+  <p id="intro">Scrivi le cinque parole una volta sola, con internet. Poi si apre anche in aereo.</p>
+  <p class="casa" id="casa" hidden>Prima mettilo sulla Home: tocca <b>Condividi</b>, poi <b>Aggiungi alla schermata Home</b>. Aprilo da lì e scrivi le parole.</p>
+  <form id="f">
+    <label for="parole">Le cinque parole</label>
+    <input id="parole" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
+    <button id="apri">Apri il taccuino</button>
+  </form>
+  <p id="stato" role="status" aria-live="polite"></p>
+  <progress id="barra" max="1" value="0" hidden></progress>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const dici = (t, no) => { $('stato').textContent = t; $('stato').className = no ? 'no' : ''; };
+const suIphone = /iPhone|iPad|iPod/.test(navigator.userAgent), daHome = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+if (suIphone && !daHome) $('casa').hidden = false;
+if (new URLSearchParams(location.search).has('nuova')) $('intro').textContent = 'C\'è una copia più nuova. Scrivi le cinque parole per scaricarla: quella che hai resta finché la nuova non è pronta.';
+const pronto = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready) : Promise.reject(new Error('sw'));
+pronto.catch(() => {});
+
+async function scarica() {
+  const r = await fetch('dati.bin', { cache: 'no-store' });
+  if (!r.ok) throw new Error('rete');
+  const tot = Number(r.headers.get('content-length')) || 0;
+  if (!r.body?.getReader || !tot) return new Uint8Array(await r.arrayBuffer());
+  const pezzi = []; let n = 0; const l = r.body.getReader();
+  for (;;) { const { done, value } = await l.read(); if (done) break; pezzi.push(value); n += value.length; $('barra').value = Math.min(1, n / tot) * .6; }
+  const b = new Uint8Array(n); let o = 0; for (const p of pezzi) { b.set(p, o); o += p.length; }
+  return b;
+}
+async function apri(parole, b) {
+  if (new TextDecoder().decode(b.subarray(0, 4)) !== 'TAC1') throw new Error('rete');
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(parole), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b.subarray(4, 20), iterations: 600000 }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  try { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(20, 32) }, k, b.subarray(32))); } catch { throw new Error('parole'); }
+}
+async function scrivi(d) {
+  const nh = new DataView(d.buffer).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(d.subarray(4, 4 + nh)));
+  const nome = `dati-${h.v}`; await caches.delete(nome); const c = await caches.open(nome);
+  let o = 4 + nh, fatti = 0, indice;
+  const metti = (v, corpo) => c.put(new Request(v.p), new Response(corpo, { headers: { 'content-type': v.t, 'content-length': String(v.n) } }));
+  for (const v of h.file) {
+    const corpo = d.slice(o, o + v.n); o += v.n;
+    if (v.p === 'app-index') indice = [v, corpo]; else await metti(v, corpo);
+    $('barra').value = .65 + .35 * (++fatti / h.file.length);
+  }
+  if ((await c.keys()).length !== h.file.length - 1 || !indice) throw new Error('spazio');
+  await metti(...indice); // per ultimo: solo adesso la copia vale
+  for (const k of await caches.keys()) if (k.startsWith('dati-') && k !== nome) await caches.delete(k);
+}
+let pacco;
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const parole = $('parole').value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  if (parole.split(' ').length !== 5) return dici('Le parole sono cinque, separate da uno spazio.', true);
+  $('apri').disabled = true; $('parole').blur(); $('barra').hidden = false; $('barra').value = 0;
+  try {
+    if (!pacco) { dici('Scarico il taccuino, circa 14 MB. Tieni aperta questa pagina.'); pacco = await scarica(); }
+    dici('Apro con le tue parole…'); const d = await apri(parole, pacco);
+    dici('Lo salvo sul telefono…'); await scrivi(d);
+    navigator.storage?.persist?.().catch(() => {});
+    const r = await pronto; r.active?.postMessage('nuova');
+    if (!navigator.serviceWorker.controller) await new Promise(ok => { navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }); setTimeout(ok, 4000); });
+    dici('Pronto ✅'); location.replace('./');
+  } catch (x) {
+    $('barra').hidden = true; $('apri').disabled = false;
+    dici({ parole: 'Le parole non sono quelle giuste. Controlla e riprova.', spazio: 'Non si è salvato tutto: libera un po\' di spazio sul telefono e riprova.', sw: 'Qui non si può salvare: apri la pagina con Safari, non in navigazione privata.' }[x?.message] || (x?.name === 'QuotaExceededError' ? 'Manca spazio sul telefono: liberane un po\' e riprova.' : 'Non riesco a scaricarlo: controlla internet e riprova.'), true);
+  }
+});
+</script>
+</body>
+</html>
