@@ -105,7 +105,7 @@ $('f').addEventListener('submit', async e => {
   if (parole.split(' ').length !== 5) return dici('Le parole sono cinque, separate da uno spazio.', true);
   $('apri').disabled = true; $('parole').blur(); $('barra').hidden = false; $('barra').value = 0;
   try {
-    if (!pacco) { dici('Scarico OFFTHAI, circa 23 MB. Tieni aperta questa pagina.'); pacco = await scarica(); }
+    if (!pacco) { dici('Scarico OFFTHAI, circa 25 MB. Tieni aperta questa pagina.'); pacco = await scarica(); }
     dici('Apro con le tue parole…'); const d = await apri(parole, pacco);
     dici('Lo salvo sul telefono…'); await scrivi(d);
     navigator.storage?.persist?.().catch(() => {});

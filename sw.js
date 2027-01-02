@@ -9,7 +9,9 @@ async function trova() {
   }
   return null;
 }
-const nellaCopia = async nome => { attuale ??= await trova(); return attuale ? (await caches.open(attuale)).match(nome) : undefined; };
+const leggi = async nome => { attuale ??= await trova(); return attuale ? (await caches.open(attuale)).match(nome) : undefined; };
+// al rientro da un'altra app l'archivio del telefono può rispondere a vuoto un istante: si riprova prima di arrendersi
+const nellaCopia = async nome => { for (let n = 0; n < 3; n++) { try { const r = await leggi(nome); if (r || attuale || n) return r; } catch { attuale = undefined; } await new Promise(r => setTimeout(r, 120 * (n + 1))); } return undefined; };
 
 self.addEventListener('install', e => e.waitUntil(caches.open(GUSCIO).then(c => c.addAll(FISSI.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('guscio-') && k !== GUSCIO).map(k => caches.delete(k)))).then(() => self.clients.claim())));
